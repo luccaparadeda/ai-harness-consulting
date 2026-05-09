@@ -5,6 +5,7 @@ import { sseHeaders, sseStream } from "@/app/lib/sse";
 import { buildAck } from "@/app/lib/templates/ack";
 import { sendAck, sendBriefing } from "@/app/lib/agentmail";
 import { companyHintFromEmail, searchCompany } from "@/app/lib/tavily";
+import { clientIp, rateLimit, rateLimitResponse } from "@/app/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -29,6 +30,9 @@ type LeadEvent =
   | { type: "error"; message: string };
 
 export async function POST(req: Request) {
+  const rl = rateLimit(`lead:${clientIp(req)}`, 5, 60 * 60_000);
+  if (!rl.ok) return rateLimitResponse(rl);
+
   let payload;
   try {
     payload = LeadSchema.parse(await req.json());

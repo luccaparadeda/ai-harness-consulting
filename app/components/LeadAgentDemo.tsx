@@ -65,7 +65,16 @@ export function LeadAgentDemo({ ownerEmail, ownerName }: { ownerEmail: string; o
 
     if (!res.ok || !res.body) {
       setPhase("error");
-      setErrMsg(`request failed (${res.status})`);
+      if (res.status === 429) {
+        try {
+          const body = (await res.json()) as { message?: string };
+          setErrMsg(body.message || "Você atingiu o limite dessa demo. Tente de novo em alguns minutos.");
+        } catch {
+          setErrMsg("Você atingiu o limite dessa demo. Tente de novo em alguns minutos.");
+        }
+      } else {
+        setErrMsg(`request failed (${res.status})`);
+      }
       return;
     }
 

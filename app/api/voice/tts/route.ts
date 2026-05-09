@@ -1,9 +1,13 @@
 import { ttsStream } from "@/app/lib/elevenlabs";
+import { clientIp, rateLimit, rateLimitResponse } from "@/app/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  const rl = rateLimit(`voice-tts:${clientIp(req)}`, 60, 60 * 60_000);
+  if (!rl.ok) return rateLimitResponse(rl);
+
   const { text } = (await req.json()) as { text?: string };
   const t = (text || "").trim();
   if (!t) return new Response("text is required", { status: 400 });

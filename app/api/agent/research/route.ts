@@ -1,6 +1,7 @@
 import { generateObject } from "ai";
 import { z } from "zod";
 import { CLAUDE_MODEL } from "@/app/lib/ai";
+import { clientIp, rateLimit, rateLimitResponse } from "@/app/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -12,6 +13,9 @@ const ResearchSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const rl = rateLimit(`agent-research:${clientIp(req)}`, 15, 60 * 60_000);
+  if (!rl.ok) return rateLimitResponse(rl);
+
   const { topic } = (await req.json()) as { topic?: string };
   const t = (topic || "").trim();
   if (!t) return Response.json({ error: "topic required" }, { status: 400 });
