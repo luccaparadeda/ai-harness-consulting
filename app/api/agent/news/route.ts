@@ -1,4 +1,6 @@
 import { unstable_cache } from "next/cache";
+import { generateText } from "ai";
+import { AGENT_NEWS_SYSTEM_PT_BR, CLAUDE_MODEL } from "@/app/lib/ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -13,8 +15,14 @@ type Story = {
   author: string;
 };
 
-const fetchNews = unstable_cache(
-  async (): Promise<{ fetchedAt: number; stories: Story[] }> => {
+type NewsPayload = {
+  fetchedAt: number;
+  stories: Story[];
+  brief: string;
+};
+
+const fetchNewsAndBrief = unstable_cache(
+  async (): Promise<NewsPayload> => {
     const weekAgo = Math.floor(Date.now() / 1000) - NEWS_TTL_SECONDS;
     const url =
       "https://hn.algolia.com/api/v1/search?" +
@@ -25,7 +33,7 @@ const fetchNews = unstable_cache(
       `&numericFilters=created_at_i>${weekAgo},points>30`;
 
     const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HN Algolia ${res.status}`);
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
     const data = (await res.json()) as { hits?: Array<Record<string, unknown>> };
     const stories: Story[] = (data.hits || [])
       .filter((h) => typeof h.title === "string" && typeof h.url === "string")
@@ -37,18 +45,39 @@ const fetchNews = unstable_cache(
         comments: Number(h.num_comments || 0),
         author: String(h.author || ""),
       }));
-    return { fetchedAt: Date.now(), stories };
+
+    let brief = "";
+    if (stories.length > 0) {
+      const list = stories
+        .map((s, i) => `${i + 1}. ${s.title}  [${s.points}pts · ${s.comments} comentários]`)
+        .join("\n");
+      try {
+        const { text } = await generateText({
+          model: CLAUDE_MODEL,
+          system: AGENT_NEWS_SYSTEM_PT_BR,
+          prompt:
+            "Lista de discussões da última semana sobre IA — use APENAS estas:\n\n" +
+            list +
+            "\n\nLembre: nenhuma informação fora desta lista. Se algo não está aqui, não está no briefing.",
+        });
+        brief = text.trim();
+      } catch {
+        brief =
+          "# Briefing semanal de IA\n\n## Destaques\n" +
+          stories.slice(0, 5).map((s) => `- **${s.title}** — ${s.points} pontos`).join("\n");
+      }
+    }
+
+    return { fetchedAt: Date.now(), stories, brief };
   },
-  ["agent-news-v1"],
+  ["agent-news-v2"],
   { revalidate: NEWS_TTL_SECONDS, tags: ["agent-news"] },
 );
 
 export async function GET() {
   try {
-    const data = await fetchNews();
-    return Response.json(data, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const data = await fetchNewsAndBrief();
+    return Response.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     const message = err instanceof Error ? err.message : "news fetch failure";
     return Response.json({ error: message }, { status: 500 });

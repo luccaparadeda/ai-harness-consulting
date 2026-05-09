@@ -392,6 +392,11 @@ label { display: block; font-family: var(--mono); font-size: 11px; letter-spacin
 .brief li { margin: 3px 0; color: var(--paper-dim); }
 .brief strong { color: var(--ember); font-weight: 500; }
 .brief code { font-family: var(--mono); font-size: 0.92em; color: var(--ember); background: rgba(244,184,96,0.08); padding: 1px 5px; border-radius: 3px; }
+.brief .md-hr { border: 0; height: 1px; background: var(--rule); margin: 12px 0; }
+.brief h1:first-child, .brief h2:first-child, .brief h3:first-child { margin-top: 0; }
+.brief p:first-child { margin-top: 0; }
+.brief p:last-child, .brief ul:last-child { margin-bottom: 0; }
+.bubble.bot .brief { font-size: 14px; }
 
 .fade-in { animation: fadeIn .5s ease-out both; }
 @keyframes fadeIn {

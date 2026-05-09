@@ -3,6 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { renderMarkdown } from "@/app/lib/markdown";
 
 const SUGGESTIONS = [
   "o que é um harness de IA?",
@@ -46,15 +47,27 @@ export function ChatDemo() {
   return (
     <div className="col" style={{ flex: 1, gap: 12, minHeight: 0 }}>
       <div ref={scrollRef} className="scroller col" style={{ flex: 1, gap: 8, minHeight: 220, padding: 4 }}>
-        {visibleMessages.map((m) => (
-          <div key={m.id} className={`bubble fade-in ${m.role === "user" ? "user" : "bot"}`}>
-            {m.parts
-              .filter((p) => p.type === "text")
-              .map((p, i) => (
-                <span key={i}>{(p as { type: "text"; text: string }).text}</span>
-              ))}
-          </div>
-        ))}
+        {visibleMessages.map((m) => {
+          const text = m.parts
+            .filter((p) => p.type === "text")
+            .map((p) => (p as { type: "text"; text: string }).text)
+            .join("");
+          if (m.role === "user") {
+            return (
+              <div key={m.id} className="bubble fade-in user">
+                {text}
+              </div>
+            );
+          }
+          return (
+            <div key={m.id} className="bubble fade-in bot">
+              <div
+                className="brief"
+                dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }}
+              />
+            </div>
+          );
+        })}
         {busy && (
           <div className="bubble bot typing fade-in">
             <span className="caret">pensando</span>

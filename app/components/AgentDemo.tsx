@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { renderMarkdown } from "@/app/lib/markdown";
 
 const SAMPLES = [
   "agentes autônomos em produção",
@@ -13,6 +14,7 @@ const DEFAULT_TOPIC = "RAG vs. fine-tuning para suporte a clientes";
 const NEWS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 type Story = { title: string; url: string; points: number; comments: number; author: string };
+type NewsPayload = { fetchedAt: number; stories: Story[]; brief: string };
 type Step = { id: string; lead: string; kind: string; body: string; done: boolean };
 type Mode = "news" | "topic";
 type Phase = "idle" | "cache" | "fetching" | "reading" | "planning" | "researching" | "writing" | "done";
@@ -50,11 +52,11 @@ export function AgentDemo() {
     setPhase("fetching");
     await typeAdd(setSteps, cancelled, "🌐", "rede", "buscando novidades de IA");
 
-    let data: { fetchedAt: number; stories: Story[] } | null = null;
+    let data: NewsPayload | null = null;
     try {
       const res = await fetch("/api/agent/news", { cache: "no-store" });
-      if (!res.ok) throw new Error(`news ${res.status}`);
-      data = (await res.json()) as { fetchedAt: number; stories: Story[] };
+      if (!res.ok) throw new Error(`rede ${res.status}`);
+      data = (await res.json()) as NewsPayload;
       const ageH = Math.round((Date.now() - data.fetchedAt) / 36e5);
       const fresh = Date.now() - data.fetchedAt < NEWS_TTL_MS;
       await typeAdd(setSteps, cancelled, "✓", "ok", `${data.stories.length} histórias · idade ${ageH}h · ${fresh ? "fresco" : "expirado"}`, true);
@@ -75,36 +77,16 @@ export function AgentDemo() {
     }
 
     setPhase("writing");
-    await typeAdd(setSteps, cancelled, "✍️", "síntese", "compondo briefing semanal de IA…");
-
-    let briefMd = "";
-    try {
-      const res = await fetch("/api/agent/research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic:
-            "Briefing semanal das 10 histórias de IA mais comentadas do Hacker News na última semana. " +
-            "Use estas histórias como base:\n\n" +
-            data.stories
-              .slice(0, 10)
-              .map((s, i) => `${i + 1}. ${s.title} (${s.points}pts, ${s.comments} comments) — ${s.url}`)
-              .join("\n"),
-        }),
-      });
-      const body = (await res.json()) as { brief?: string };
-      briefMd = (body.brief || "").trim();
-    } catch {}
+    await typeAdd(setSteps, cancelled, "✍️", "síntese", "briefing pronto (gerado a partir das histórias)", true);
 
     if (cancelled.current) return;
-    if (!briefMd) {
-      briefMd =
-        "# Briefing semanal de IA\n\n## Destaques\n" +
-        data.stories.slice(0, 5).map((s) => `- **${s.title}** — ${s.points} pontos no HN`).join("\n");
-    }
+    const briefMd =
+      (data.brief || "").trim() ||
+      ("# Briefing semanal de IA\n\n## Destaques\n" +
+        data.stories.slice(0, 5).map((s) => `- **${s.title}** — ${s.points} pontos`).join("\n"));
     setBrief(briefMd);
     setPhase("done");
-    await typeAdd(setSteps, cancelled, "✓", "concluído", "briefing pronto", true);
+    await typeAdd(setSteps, cancelled, "✓", "concluído", "pronto", true);
     setRunning(false);
   }
 
@@ -303,32 +285,3 @@ function typeAdd(
   });
 }
 
-function renderMarkdown(md: string): string {
-  const lines = md.split("\n");
-  let html = "";
-  let inUl = false;
-  const closeUl = () => {
-    if (inUl) { html += "</ul>"; inUl = false; }
-  };
-  const inline = (s: string) =>
-    s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  for (const raw of lines) {
-    const l = raw.trimEnd();
-    if (!l.trim()) { closeUl(); continue; }
-    if (l.startsWith("### ")) { closeUl(); html += `<h3>${inline(l.slice(4))}</h3>`; }
-    else if (l.startsWith("## ")) { closeUl(); html += `<h2>${inline(l.slice(3))}</h2>`; }
-    else if (l.startsWith("# ")) { closeUl(); html += `<h1>${inline(l.slice(2))}</h1>`; }
-    else if (/^\s*[-*]\s+/.test(l)) {
-      if (!inUl) { html += "<ul>"; inUl = true; }
-      html += `<li>${inline(l.replace(/^\s*[-*]\s+/, ""))}</li>`;
-    } else { closeUl(); html += `<p>${inline(l)}</p>`; }
-  }
-  closeUl();
-  return html;
-}
