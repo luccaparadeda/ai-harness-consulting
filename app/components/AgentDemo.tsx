@@ -13,7 +13,7 @@ const SAMPLES = [
 const DEFAULT_TOPIC = "RAG vs. fine-tuning para suporte a clientes";
 const NEWS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-type Story = { title: string; url: string; points: number; comments: number; author: string };
+type Story = { title: string; url: string; snippet: string; publishedDate?: string };
 type NewsPayload = { fetchedAt: number; stories: Story[]; brief: string };
 type Step = { id: string; lead: string; kind: string; body: string; done: boolean };
 type Mode = "news" | "topic";
@@ -72,7 +72,8 @@ export function AgentDemo() {
     for (let i = 0; i < Math.min(5, data.stories.length); i++) {
       if (cancelled.current) return;
       const s = data.stories[i];
-      await typeAdd(setSteps, cancelled, "📑", "leitura", `[${s.points}pts] ${s.title}`, true);
+      const dateTag = s.publishedDate ? `[${s.publishedDate.slice(0, 10)}] ` : "";
+      await typeAdd(setSteps, cancelled, "📑", "leitura", `${dateTag}${s.title}`, true);
       await wait(120);
     }
 
@@ -83,7 +84,7 @@ export function AgentDemo() {
     const briefMd =
       (data.brief || "").trim() ||
       ("# Briefing semanal de IA\n\n## Destaques\n" +
-        data.stories.slice(0, 5).map((s) => `- **${s.title}** — ${s.points} pontos`).join("\n"));
+        data.stories.slice(0, 5).map((s) => `- **${s.title}** — ${(s.snippet || "").slice(0, 120)}`).join("\n"));
     setBrief(briefMd);
     setPhase("done");
     await typeAdd(setSteps, cancelled, "✓", "concluído", "pronto", true);

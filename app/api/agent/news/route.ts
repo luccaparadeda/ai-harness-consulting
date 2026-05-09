@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { generateText } from "ai";
 import { AGENT_NEWS_SYSTEM_PT_BR, CLAUDE_MODEL } from "@/app/lib/ai";
+import { searchAINews } from "@/app/lib/tavily";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -10,9 +11,8 @@ const NEWS_TTL_SECONDS = 60 * 60 * 24 * 7;
 type Story = {
   title: string;
   url: string;
-  points: number;
-  comments: number;
-  author: string;
+  snippet: string;
+  publishedDate?: string;
 };
 
 type NewsPayload = {
@@ -23,40 +23,33 @@ type NewsPayload = {
 
 const fetchNewsAndBrief = unstable_cache(
   async (): Promise<NewsPayload> => {
-    const weekAgo = Math.floor(Date.now() / 1000) - NEWS_TTL_SECONDS;
-    const url =
-      "https://hn.algolia.com/api/v1/search?" +
-      "query=" +
-      encodeURIComponent("AI OR LLM OR GPT OR Claude OR Gemini OR agent") +
-      "&tags=story" +
-      "&hitsPerPage=15" +
-      `&numericFilters=created_at_i>${weekAgo},points>30`;
-
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`upstream ${res.status}`);
-    const data = (await res.json()) as { hits?: Array<Record<string, unknown>> };
-    const stories: Story[] = (data.hits || [])
-      .filter((h) => typeof h.title === "string" && typeof h.url === "string")
-      .slice(0, 10)
-      .map((h) => ({
-        title: String(h.title),
-        url: String(h.url),
-        points: Number(h.points || 0),
-        comments: Number(h.num_comments || 0),
-        author: String(h.author || ""),
-      }));
+    let stories: Story[] = [];
+    try {
+      const { hits } = await searchAINews();
+      stories = hits
+        .filter((h) => h.title && h.url)
+        .slice(0, 10)
+        .map((h) => ({
+          title: h.title,
+          url: h.url,
+          snippet: h.content,
+          publishedDate: h.publishedDate,
+        }));
+    } catch {
+      stories = [];
+    }
 
     const brief = stories.length === 0 ? "" : await composeBrief(stories);
     return { fetchedAt: Date.now(), stories, brief };
   },
-  ["agent-news-v3"],
+  ["agent-news-v4"],
   { revalidate: NEWS_TTL_SECONDS, tags: ["agent-news"] },
 );
 
 async function composeBrief(stories: Story[]): Promise<string> {
   const list = stories
-    .map((s, i) => `${i + 1}. ${s.title}  [${s.points}pts · ${s.comments} comentários]`)
-    .join("\n");
+    .map((s, i) => `${i + 1}. ${s.title}${s.publishedDate ? ` (${s.publishedDate})` : ""}\n   ${s.snippet}`)
+    .join("\n\n");
 
   let text = "";
   try {
@@ -64,18 +57,15 @@ async function composeBrief(stories: Story[]): Promise<string> {
       model: CLAUDE_MODEL,
       system: AGENT_NEWS_SYSTEM_PT_BR,
       prompt:
-        "Manchetes da última semana sobre IA (cada linha é um título com pontos e número de comentários):\n\n" +
+        "Manchetes da última semana sobre IA. Cada item tem um título e um trecho curto:\n\n" +
         list +
-        "\n\nEscreva o briefing seguindo as regras. As três seções (## O que pegou esta semana, ## Destaques, ## Pra ficar de olho) são obrigatórias. Mínimo 3 bullets em Destaques.",
+        "\n\nEscreva o briefing em português do Brasil seguindo as regras. As três seções (## O que pegou esta semana, ## Destaques, ## Pra ficar de olho) são obrigatórias. Mínimo 3 bullets em Destaques.",
     });
     text = (out.text || "").trim();
   } catch {
     text = "";
   }
 
-  // Sanity check — if the model returned an empty or sparse brief, fill in a
-  // grounded fallback from the headlines themselves so the UI never shows
-  // empty headings.
   if (!isComplete(text)) {
     return buildFallback(stories);
   }
@@ -85,17 +75,15 @@ async function composeBrief(stories: Story[]): Promise<string> {
 function isComplete(brief: string): boolean {
   if (!brief) return false;
   if (!/##\s*Destaques/i.test(brief)) return false;
-  // Count bullet items under any section
   const bullets = (brief.match(/^\s*[-*]\s+/gm) || []).length;
   if (bullets < 2) return false;
-  // Must have non-trivial body text length
   if (brief.length < 250) return false;
   return true;
 }
 
 function buildFallback(stories: Story[]): string {
   const top = stories.slice(0, 5);
-  const bullets = top.map((s) => `- **${truncate(s.title, 90)}** — ${s.points} pontos · ${s.comments} comentários`).join("\n");
+  const bullets = top.map((s) => `- **${truncate(s.title, 90)}** — ${truncate(s.snippet || "veja a manchete original", 120)}`).join("\n");
   return [
     "# Briefing semanal de IA",
     "",
@@ -106,7 +94,7 @@ function buildFallback(stories: Story[]): string {
     bullets,
     "",
     "## Pra ficar de olho",
-    "Os bullets acima são paráfrases dos títulos com mais tração. Para o detalhe, vale acompanhar as fontes diretamente — esta semana o briefing automático ficou enxuto.",
+    "Os bullets acima são paráfrases das manchetes com mais tração. Para o detalhe, vale acompanhar as fontes diretamente — esta semana o briefing automático ficou enxuto.",
   ].join("\n");
 }
 

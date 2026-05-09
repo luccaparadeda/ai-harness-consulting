@@ -10,7 +10,7 @@ function client() {
   return _client;
 }
 
-export type SearchHit = { title: string; url: string; content: string };
+export type SearchHit = { title: string; url: string; content: string; publishedDate?: string };
 
 export async function searchCompany(query: string): Promise<{ answer?: string; hits: SearchHit[] }> {
   const res = await client().search(query, {
@@ -22,6 +22,27 @@ export async function searchCompany(query: string): Promise<{ answer?: string; h
     title: r.title || "",
     url: r.url || "",
     content: (r.content || "").slice(0, 600),
+  }));
+  return { answer: res.answer, hits };
+}
+
+export async function searchAINews(): Promise<{ answer?: string; hits: SearchHit[] }> {
+  const res = await client().search(
+    "latest AI news this week — model launches, agent tools, research, releases",
+    {
+      topic: "news",
+      timeRange: "week",
+      searchDepth: "advanced",
+      maxResults: 10,
+      includeAnswer: "advanced",
+    },
+  );
+  const hits: SearchHit[] = (res.results || []).map((r) => ({
+    title: r.title || "",
+    url: r.url || "",
+    content: (r.content || "").slice(0, 500),
+    publishedDate: (r as { publishedDate?: string; published_date?: string }).publishedDate
+      ?? (r as { publishedDate?: string; published_date?: string }).published_date,
   }));
   return { answer: res.answer, hits };
 }
