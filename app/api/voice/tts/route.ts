@@ -18,6 +18,11 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "tts failure";
-    return new Response(message, { status: 500 });
+    // Server-side log so the user can read the underlying cause in `next dev` output
+    console.error("[/api/voice/tts] ElevenLabs failed:", message);
+    return new Response(message, {
+      status: 500,
+      headers: { "Content-Type": "text/plain" },
+    });
   }
 }
