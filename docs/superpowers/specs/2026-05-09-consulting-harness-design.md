@@ -5,7 +5,21 @@
 
 ## Goal
 
-Port the prototype `consulting-harness` site to a production Next.js 16 (App Router) app, with three live AI demos wired to real APIs and a fourth experience — the Contact form — that **is** an autonomous AgentMail demo: visitor fills the form expecting a human reply, watches the agent enrich + draft live, and (after Lucca approves) receives a personalized email with Lucca in CC.
+Port the prototype `consulting-harness` site to a production Next.js 16 (App Router) app, with three live AI demos wired to real APIs and a fourth experience — the Contact form — that **is** an autonomous AgentMail demo: visitor fills the form expecting a human reply, watches the agent enrich + draft live, immediately receives a safe templated acknowledgement email, and then (after Lucca approves) receives a personalized AI-drafted email with Lucca in CC.
+
+## Email flow (two-touch)
+
+```
+t=0:00  visitor submits form
+t=0:00  UI: live SSE inbox view (tavily.search → claude.draft → ...)
+t=0:01  AgentMail → visitor: SAFE ACK (templated, no AI claims about their company)
+t=0:02  AgentMail → Lucca:    briefing + draft + [approve] [reject] buttons
+   ...  Lucca clicks approve via signed link
+t=+δ    AgentMail → visitor:  AI-drafted personalized email, cc: Lucca
+t=+δ    UI on /lead/aprovado: "Email enviado para o visitante. Você está em CC."
+```
+
+The visitor only ever sees AI-generated content about their company **after** Lucca has read and approved the draft. The first acknowledgement is plain templated copy (`templates/ack.ts`) with no LLM in the loop.
 
 ## Non-goals
 
@@ -67,7 +81,7 @@ visitor browser ──┬── /api/chat ────────── streamT
 - `AgentDemo.tsx` — two modes (novidades semanais / pesquisa por tópico). News mode hits `/api/agent/news` (server cache exposed via response headers `x-cache: hit|miss`, `x-cache-age: 32h`). Custom mode hits `/api/agent/research`. Reuses the prototype's typewriter `tool-line` rendering and `renderMarkdown` helper.
 - `LeadAgentDemo.tsx` — replaces `EmailForm`. Two phases:
   - **idle**: copy reframed to set the magic up — "preencha o formulário como se quisesse falar comigo. Você vai ver por que esta página é, ela mesma, um harness." Form fields: nome, email, "o que você está construindo?".
-  - **submitted**: posts to `/api/lead` with `Accept: text/event-stream`. Renders an "INBOX" surface showing live SSE events: `cache.lookup`, `tavily.search(domain)`, `tavily.results(N)`, `claude.draft.briefing`, `claude.draft.outbound`, `agentmail.send(to=lucca)`, `pending.approval`. Final state: a stylized email card showing the draft that was sent to Lucca, plus a calm "o Lucca foi notificado. Quando ele aprovar, você recebe um email — confira sua caixa." line.
+  - **submitted**: posts to `/api/lead` with `Accept: text/event-stream`. Renders an "INBOX" surface showing live SSE events in this order: `ack.sent` ("email de confirmação enviado para você"), `tavily.search(domain)`, `tavily.results(N)`, `claude.draft.briefing`, `claude.draft.outbound`, `agentmail.briefing.sent` ("Lucca notificado · aguardando aprovação"). Final state: a calm "confira sua caixa de entrada — você já recebeu uma confirmação. Quando o Lucca aprovar o briefing, chega o email personalizado, ele em CC." line.
 
 ### API routes (`app/api/`)
 
@@ -78,9 +92,10 @@ visitor browser ──┬── /api/chat ────────── streamT
 - `agent/research/route.ts` — `POST { topic }` → `generateObject` with Zod schema `{ queries, findings, brief }` (replaces the prototype's hand-rolled JSON parser).
 - `lead/route.ts` — `POST { email, name, context }`. Returns SSE. Pipeline:
   1. Validate (Zod): email format, name length, context ≤ 2k chars.
-  2. Compute `companyHint`: domain part of email (skip generic providers like gmail/outlook/hotmail/yahoo/icloud → use `context` instead).
-  3. `tavily.search({ query: hint, search_depth: 'advanced', max_results: 6 })`.
-  4. Claude `generateObject` against schema:
+  2. **Send safe ack email to visitor** via AgentMail using `templates/ack.ts` (templated, no LLM): "obrigado pelo contato — o Lucca foi avisado e retorna em breve com um briefing personalizado." Emit SSE `step` `ack.sent`. This step is fire-and-forget but awaited so failures surface.
+  3. Compute `companyHint`: domain part of email (skip generic providers like gmail/outlook/hotmail/yahoo/icloud → use `context` instead).
+  4. `tavily.search({ query: hint, search_depth: 'advanced', max_results: 6 })`.
+  5. Claude `generateObject` against schema:
      ```ts
      z.object({
        companyBriefing: z.string(),     // pt-BR, 1 paragraph for Lucca
@@ -90,11 +105,11 @@ visitor browser ──┬── /api/chat ────────── streamT
        })
      })
      ```
-  5. Sign payload `{ email, name, draft, exp: now+24h, jti }` with `LEAD_HMAC_SECRET` → base64url token.
-  6. AgentMail send to `OWNER_EMAIL` (CC nobody) with: briefing, draft preview, two HTML buttons:
+  6. Sign payload `{ email, name, draft, exp: now+24h, jti }` with `LEAD_HMAC_SECRET` → base64url token.
+  7. AgentMail send to `OWNER_EMAIL` (CC nobody) with: briefing, draft preview, two HTML buttons:
      - `https://<host>/api/lead/approve?t=<token>`
      - `https://<host>/api/lead/reject?t=<token>`
-  7. Stream `done` event back to the visitor with the (redacted) draft preview to render in the inbox UI.
+  8. Stream `done` event back to the visitor with the (redacted) inbox-style summary to render in the UI: "ack enviado · briefing pronto · Lucca notificado · aguardando aprovação".
 - `lead/approve/route.ts` — `GET ?t=<token>`. Verify HMAC + exp. Send AgentMail TO `email` with `cc: OWNER_EMAIL`, body = `draft.body` verbatim (no transformation), subject = `draft.subject`. On success → 302 redirect to `/lead/aprovado`. On expired/invalid → 302 to `/lead/expirado`.
 - `lead/reject/route.ts` — `GET ?t=<token>`. Verify, log, 302 redirect to `/lead/rejeitado`. No further AgentMail call.
 
@@ -102,7 +117,8 @@ visitor browser ──┬── /api/chat ────────── streamT
 
 - `lib/ai.ts` — exports a configured AI SDK model: `export const claude = gateway('anthropic/claude-sonnet-4-6')` plus shared system prompts as constants (`VOICE_SYSTEM_PT_BR`, `CHAT_SYSTEM_PT_BR`, `AGENT_NEWS_SYSTEM_PT_BR`, `LEAD_DRAFTER_SYSTEM_PT_BR`).
 - `lib/tavily.ts` — thin wrapper around `tavily.search`.
-- `lib/agentmail.ts` — `sendBriefing({ to, subject, html })` and `sendApproved({ to, cc, subject, body })`. Both call AgentMail's REST API; one place to swap if the SDK shape differs.
+- `lib/agentmail.ts` — `sendAck({ to, name })`, `sendBriefing({ to, subject, html })`, `sendApproved({ to, cc, subject, body })`. All three call AgentMail's REST API; one place to swap if the SDK shape differs.
+- `lib/templates/ack.ts` — pure-string template for the visitor acknowledgement email. **No LLM input.** Just `name` interpolation. Tested in unit tests.
 - `lib/elevenlabs.ts` — `tts(text, opts)` returning a `ReadableStream`. pt-BR voice id selected via env: `ELEVENLABS_VOICE_ID`.
 - `lib/leadToken.ts` — `sign(payload)` / `verify(token)` using `crypto.createHmac('sha256', LEAD_HMAC_SECRET)`. Token format: `base64url(payload).base64url(sig)`. 24h expiry. JTI to make tokens single-use isn't enforced server-side in v1 (no DB) — once approved, the visitor receives the email; double-clicking the approve link sends twice. Acceptable for v1 given low traffic; documented in the README.
 - `lib/sse.ts` — small helper for emitting SSE events from a route handler.
@@ -114,8 +130,8 @@ visitor browser ──┬── /api/chat ────────── streamT
 { email: string, name: string, context: string }
 
 // /api/lead SSE events
-{ type: 'step', kind: 'tavily.search'|'tavily.results'|'claude.draft.briefing'|'claude.draft.outbound'|'agentmail.send', body: string, done?: boolean }
-{ type: 'done', draftPreview: { subject: string, snippet: string } }
+{ type: 'step', kind: 'ack.sent'|'tavily.search'|'tavily.results'|'claude.draft.briefing'|'claude.draft.outbound'|'agentmail.briefing.sent', body: string, done?: boolean }
+{ type: 'done', summary: string }   // e.g. "ack enviado · briefing pronto · aguardando aprovação"
 { type: 'error', message: string }
 
 // signed token payload
@@ -134,7 +150,9 @@ visitor browser ──┬── /api/chat ────────── streamT
 
 - `/api/lead` errors return SSE `error` events; UI keeps the form data intact and shows a one-line error in `--terra`.
 - Tavily 0 results → still draft the email, but flag in briefing: "Pouca informação pública — vale perguntar diretamente."
-- AgentMail send failure → surface to UI as `error`; the lead is lost (no DB). Acceptable for v1; user re-submits.
+- **Ack email send failure** → emit SSE `step` with `done: false` and proceed with the rest of the pipeline anyway. Visitor still gets the in-page confirmation; the templated email simply didn't land. Surface a softened error event so the UI shows "ack falhou — confirme o email" without aborting.
+- AgentMail briefing send failure → surface to UI as `error`; the lead is lost (no DB). Acceptable for v1; user re-submits.
+- Approval click after the visitor's first ack but before approval → no impact; both emails are independent. Approval triggers the second AgentMail send.
 - Voice TTS failure → fall back to `speechSynthesis.speak` (browser TTS) so the demo still works.
 - Web Speech API unavailable → render the same "abra no Chrome" fallback as the prototype.
 - Token expired or invalid signature → render the appropriate page with a "link expirado, peça pro visitante reenviar" message (link only Lucca sees, so framing is from his POV).
@@ -157,9 +175,9 @@ NEXT_PUBLIC_SITE_URL         # used to build approve/reject links
 
 ## Testing strategy
 
-- Unit: `lib/leadToken.ts` (sign/verify roundtrip, expiry, tampering rejection).
-- Integration: `/api/agent/news` returns cached on second hit; `/api/lead` happy path with mocked Tavily/Claude/AgentMail; `/api/lead/approve` valid token sends, expired token rejects.
-- Manual: voice end-to-end in Chrome with mic, chat streaming, agent both modes, lead form full pipeline pointing at AgentMail sandbox.
+- Unit: `lib/leadToken.ts` (sign/verify roundtrip, expiry, tampering rejection); `lib/templates/ack.ts` (interpolation safe against XSS chars in name).
+- Integration: `/api/agent/news` returns cached on second hit; `/api/lead` happy path with mocked Tavily/Claude/AgentMail asserting (a) ack sent first, (b) briefing sent to Lucca only, (c) draft is signed; `/api/lead/approve` valid token sends with visitor TO + Lucca CC, expired token redirects to `/lead/expirado`.
+- Manual: voice end-to-end in Chrome with mic, chat streaming, agent both modes, lead form full two-touch pipeline pointing at AgentMail sandbox — verify visitor inbox receives ack within seconds and personalized email after approve.
 
 ## Out-of-scope tweaks intentionally **not** ported
 
