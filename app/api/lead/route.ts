@@ -74,7 +74,7 @@ export async function POST(req: Request) {
       const { answer, hits } = await searchCompany(query);
       resultCount = hits.length;
       searchSummary =
-        (answer ? `Resumo Tavily: ${answer}\n\n` : "") +
+        (answer ? `Resumo da busca: ${answer}\n\n` : "") +
         hits
           .map((h, i) => `${i + 1}. ${h.title} — ${h.url}\n   ${h.content}`)
           .join("\n\n");
@@ -120,8 +120,8 @@ export async function POST(req: Request) {
         done: true,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "draft failure";
-      await send({ type: "error", message: `claude.draft.briefing: ${msg}` });
+      const msg = err instanceof Error ? err.message : "falha na redação";
+      await send({ type: "error", message: `redação: ${msg}` });
       return;
     }
 
@@ -141,8 +141,8 @@ export async function POST(req: Request) {
         done: true,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "agentmail failure";
-      await send({ type: "error", message: `agentmail.briefing: ${msg}` });
+      const msg = err instanceof Error ? err.message : "falha na entrega";
+      await send({ type: "error", message: `entrega: ${msg}` });
       return;
     }
 

@@ -5,13 +5,18 @@ import { useRef, useState } from "react";
 type Step = { id: string; kind: string; body: string; done: boolean };
 type Phase = "idle" | "running" | "done" | "error";
 
-const KIND_LEAD: Record<string, string> = {
-  "ack.sent": "📨",
-  "tavily.search": "🔎",
-  "tavily.results": "📑",
-  "claude.draft.briefing": "✍️",
-  "agentmail.briefing.sent": "✉️",
+// Map raw server-side event kinds to magical, vendor-free labels for the inbox UI.
+const KIND_LABEL: Record<string, { lead: string; label: string }> = {
+  "ack.sent": { lead: "📨", label: "agradecimento" },
+  "tavily.search": { lead: "🔎", label: "pesquisa" },
+  "tavily.results": { lead: "📑", label: "fontes" },
+  "claude.draft.briefing": { lead: "✍️", label: "redação" },
+  "agentmail.briefing.sent": { lead: "✉️", label: "entrega" },
 };
+
+function labelFor(kind: string): { lead: string; label: string } {
+  return KIND_LABEL[kind] ?? { lead: "•", label: kind };
+}
 
 export function LeadAgentDemo({ ownerEmail, ownerName }: { ownerEmail: string; ownerName: string }) {
   const [name, setName] = useState("");
@@ -187,16 +192,19 @@ export function LeadAgentDemo({ ownerEmail, ownerName }: { ownerEmail: string; o
         <div className="mono dim" style={{ fontSize: 11, letterSpacing: "0.1em", padding: "8px 0", borderBottom: "1px dashed var(--rule)" }}>
           INBOX · agente@harness · pipeline ao vivo
         </div>
-        {steps.map((s) => (
-          <div key={s.id} className={"tool-line fade-in" + (s.done ? " done" : "")}>
-            <span className="lead">{KIND_LEAD[s.kind] || "•"}</span>
-            <span className="body">
-              <span style={{ color: "var(--paper-dim-2)" }}>[{s.kind}]</span>{" "}
-              {s.body}
-              {!s.done && s.body.length > 0 && <span className="caret" />}
-            </span>
-          </div>
-        ))}
+        {steps.map((s) => {
+          const { lead, label } = labelFor(s.kind);
+          return (
+            <div key={s.id} className={"tool-line fade-in" + (s.done ? " done" : "")}>
+              <span className="lead">{lead}</span>
+              <span className="body">
+                <span style={{ color: "var(--paper-dim-2)" }}>[{label}]</span>{" "}
+                {s.body}
+                {!s.done && s.body.length > 0 && <span className="caret" />}
+              </span>
+            </div>
+          );
+        })}
         {steps.length === 0 && (
           <div className="dim mono" style={{ fontSize: 12, padding: "12px 0" }}>
             <span className="caret">conectando</span>

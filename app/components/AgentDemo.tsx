@@ -45,10 +45,10 @@ export function AgentDemo() {
     setRunning(true);
 
     setPhase("cache");
-    await typeAdd(setSteps, cancelled, "🗄️", "cache.lookup", "consultando cache server-side (revalidate=7d)");
+    await typeAdd(setSteps, cancelled, "🗄️", "cache", "consultando memória da semana (TTL 7d)");
 
     setPhase("fetching");
-    await typeAdd(setSteps, cancelled, "🌐", "http.fetch", "GET /api/agent/news");
+    await typeAdd(setSteps, cancelled, "🌐", "rede", "buscando novidades de IA");
 
     let data: { fetchedAt: number; stories: Story[] } | null = null;
     try {
@@ -57,10 +57,10 @@ export function AgentDemo() {
       data = (await res.json()) as { fetchedAt: number; stories: Story[] };
       const ageH = Math.round((Date.now() - data.fetchedAt) / 36e5);
       const fresh = Date.now() - data.fetchedAt < NEWS_TTL_MS;
-      await typeAdd(setSteps, cancelled, "✓", "http.ok", `${data.stories.length} histórias · idade ${ageH}h · ${fresh ? "fresco" : "expirado"}`, true);
+      await typeAdd(setSteps, cancelled, "✓", "ok", `${data.stories.length} histórias · idade ${ageH}h · ${fresh ? "fresco" : "expirado"}`, true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "fetch error";
-      await typeAdd(setSteps, cancelled, "✗", "http.error", msg, true);
+      const msg = err instanceof Error ? err.message : "erro de rede";
+      await typeAdd(setSteps, cancelled, "✗", "erro", msg, true);
       setRunning(false);
       return;
     }
@@ -189,7 +189,7 @@ export function AgentDemo() {
             )}
           </div>
           <div className="mono dim" style={{ fontSize: 10, letterSpacing: "0.06em" }}>
-            cache server-side via next/cache · revalidate 7d
+            memória semanal · revalida a cada 7 dias
           </div>
         </div>
       ) : (

@@ -301,11 +301,11 @@ export function VoiceDemo() {
   if (!supported) {
     return (
       <div className="col" style={{ flex: 1, justifyContent: "center", alignItems: "center", textAlign: "center", gap: 16, padding: 16 }}>
-        <div className="mono dim" style={{ fontSize: 12 }}>navegador.api</div>
+        <div className="mono dim" style={{ fontSize: 12 }}>navegador.voz</div>
         <div style={{ fontSize: 14, color: "var(--paper-dim)", maxWidth: "32ch" }}>
-          Web Speech API não disponível neste navegador.
+          A captura de voz não está disponível neste navegador.
           <br />
-          Abra no <strong style={{ color: "var(--ember)" }}>Chrome</strong> para experimentar a transcrição em pt-BR.
+          Abra no <strong style={{ color: "var(--ember)" }}>Chrome</strong> para conversar em pt-BR.
         </div>
       </div>
     );

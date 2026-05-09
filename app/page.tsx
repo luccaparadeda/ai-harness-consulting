@@ -36,13 +36,13 @@ export default function Home() {
           </div>
 
           <div className="demos-grid">
-            <DemoCard num="01 / VOZ" title="Voz" desc="Web Speech API em pt-BR + voz ElevenLabs. Fala, e ela responde falando.">
+            <DemoCard num="01 / VOZ" title="Voz" desc="Aperte uma vez, fale, e ela responde falando. A conversa flui sozinha.">
               <VoiceDemo />
             </DemoCard>
             <DemoCard num="02 / CHAT" title="Chat" desc="Pergunte sobre o trabalho do Lucca. Memória de conversa, respostas em tempo real.">
               <ChatDemo />
             </DemoCard>
-            <DemoCard num="03 / AGENTE" title="Agente" desc="Cache + fetch + síntese. Roda novidades semanais de IA ou pesquisa custom.">
+            <DemoCard num="03 / AGENTE" title="Agente" desc="Cache, busca, síntese. Roda novidades semanais de IA ou pesquisa qualquer tópico.">
               <AgentDemo />
             </DemoCard>
           </div>
