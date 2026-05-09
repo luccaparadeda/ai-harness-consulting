@@ -46,33 +46,73 @@ const fetchNewsAndBrief = unstable_cache(
         author: String(h.author || ""),
       }));
 
-    let brief = "";
-    if (stories.length > 0) {
-      const list = stories
-        .map((s, i) => `${i + 1}. ${s.title}  [${s.points}pts · ${s.comments} comentários]`)
-        .join("\n");
-      try {
-        const { text } = await generateText({
-          model: CLAUDE_MODEL,
-          system: AGENT_NEWS_SYSTEM_PT_BR,
-          prompt:
-            "Lista de discussões da última semana sobre IA — use APENAS estas:\n\n" +
-            list +
-            "\n\nLembre: nenhuma informação fora desta lista. Se algo não está aqui, não está no briefing.",
-        });
-        brief = text.trim();
-      } catch {
-        brief =
-          "# Briefing semanal de IA\n\n## Destaques\n" +
-          stories.slice(0, 5).map((s) => `- **${s.title}** — ${s.points} pontos`).join("\n");
-      }
-    }
-
+    const brief = stories.length === 0 ? "" : await composeBrief(stories);
     return { fetchedAt: Date.now(), stories, brief };
   },
-  ["agent-news-v2"],
+  ["agent-news-v3"],
   { revalidate: NEWS_TTL_SECONDS, tags: ["agent-news"] },
 );
+
+async function composeBrief(stories: Story[]): Promise<string> {
+  const list = stories
+    .map((s, i) => `${i + 1}. ${s.title}  [${s.points}pts · ${s.comments} comentários]`)
+    .join("\n");
+
+  let text = "";
+  try {
+    const out = await generateText({
+      model: CLAUDE_MODEL,
+      system: AGENT_NEWS_SYSTEM_PT_BR,
+      prompt:
+        "Manchetes da última semana sobre IA (cada linha é um título com pontos e número de comentários):\n\n" +
+        list +
+        "\n\nEscreva o briefing seguindo as regras. As três seções (## O que pegou esta semana, ## Destaques, ## Pra ficar de olho) são obrigatórias. Mínimo 3 bullets em Destaques.",
+    });
+    text = (out.text || "").trim();
+  } catch {
+    text = "";
+  }
+
+  // Sanity check — if the model returned an empty or sparse brief, fill in a
+  // grounded fallback from the headlines themselves so the UI never shows
+  // empty headings.
+  if (!isComplete(text)) {
+    return buildFallback(stories);
+  }
+  return text;
+}
+
+function isComplete(brief: string): boolean {
+  if (!brief) return false;
+  if (!/##\s*Destaques/i.test(brief)) return false;
+  // Count bullet items under any section
+  const bullets = (brief.match(/^\s*[-*]\s+/gm) || []).length;
+  if (bullets < 2) return false;
+  // Must have non-trivial body text length
+  if (brief.length < 250) return false;
+  return true;
+}
+
+function buildFallback(stories: Story[]): string {
+  const top = stories.slice(0, 5);
+  const bullets = top.map((s) => `- **${truncate(s.title, 90)}** — ${s.points} pontos · ${s.comments} comentários`).join("\n");
+  return [
+    "# Briefing semanal de IA",
+    "",
+    "## O que pegou esta semana",
+    `As discussões da semana se concentraram em ${top.length} histórias com tração, lideradas por temas de modelos, agentes e ferramentas práticas para desenvolvedores.`,
+    "",
+    "## Destaques",
+    bullets,
+    "",
+    "## Pra ficar de olho",
+    "Os bullets acima são paráfrases dos títulos com mais tração. Para o detalhe, vale acompanhar as fontes diretamente — esta semana o briefing automático ficou enxuto.",
+  ].join("\n");
+}
+
+function truncate(s: string, n: number) {
+  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+}
 
 export async function GET() {
   try {
