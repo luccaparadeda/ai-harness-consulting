@@ -1,0 +1,23 @@
+import { ttsStream } from "@/app/lib/elevenlabs";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+export async function POST(req: Request) {
+  const { text } = (await req.json()) as { text?: string };
+  const t = (text || "").trim();
+  if (!t) return new Response("text is required", { status: 400 });
+
+  try {
+    const stream = await ttsStream(t);
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "tts failure";
+    return new Response(message, { status: 500 });
+  }
+}
